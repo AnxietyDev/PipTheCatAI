@@ -1,7 +1,10 @@
 {
   "ExpandedNodes": [
-    ""
+    "",
+    "\\server",
+    "\\server\\cognition",
+    "\\server\\core"
   ],
-  "SelectedNode": "\\PipTheCatEmergentModel",
+  "SelectedNode": "\\server\\cognition\\emotions.py",
   "PreviewInSolutionExplorer": false
 }

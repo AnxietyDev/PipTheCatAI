@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from math import isfinite
 
 from server.core import config
 
@@ -9,6 +10,8 @@ class WorldClock:
     total_seconds: float = config.STARTING_HOUR * 3600
 
     def update(self, delta_time: float):
+        if not isfinite(delta_time) or delta_time < 0:
+            raise ValueError("Real elapsed time must be finite and non-negative")
         self.total_seconds += delta_time * config.TIME_MULTIPLIER
 
     @property

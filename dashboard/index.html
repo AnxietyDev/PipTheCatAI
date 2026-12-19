@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Pip · Developer Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div><strong>Pip</strong><small>Developer dashboard</small></div>
+    </div>
+    <div class="top-status">
+      <span id="world-clock" class="clock-text">Waiting for simulation</span>
+      <span id="time-speed" class="speed-tag">—</span>
+      <span class="connection"><i id="connection-dot"></i><span id="connection-status">Connecting</span></span>
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar">
+      <nav aria-label="Dashboard sections">
+        <button class="nav-button active" data-view="overview" aria-selected="true"><span class="nav-icon">▦</span> Overview</button>
+        <button class="nav-button" data-view="cognition" aria-selected="false"><span class="nav-icon">◉</span> Cognition</button>
+        <button class="nav-button" data-view="memories" aria-selected="false"><span class="nav-icon">▤</span> Memories</button>
+      </nav>
+      <div class="sidebar-info">
+        <span>Local simulation</span>
+        <strong id="sidebar-name">Pip</strong>
+        <small id="sidebar-species">Calico cat</small>
+        <small id="sidebar-age">Age —</small>
+      </div>
+    </aside>
+    <main>
+      <div id="global-error" class="notice" role="status" hidden></div>
+      <section id="overview" class="view">
+        <div class="page-heading">
+          <div><p class="eyebrow">Live state</p><h1>Pip at a glance</h1><p id="current-subtitle">Waiting for the simulation to start.</p></div>
+          <div class="current-state"><i></i><span id="activity-status">Starting</span></div>
+        </div>
+        <div id="need-cards" class="metrics"></div>
+        <div class="overview-grid">
+          <article class="panel chart-panel">
+            <div class="panel-heading"><div><h2>Biological &amp; emotional trends</h2><p>Recent live samples in simulated time</p></div><span id="sample-count" class="pill">0 samples</span></div>
+            <div class="chart-container"><canvas id="trend-chart" role="img" aria-label="Live energy, hunger, thirst, and mood trend chart"></canvas><p id="chart-empty" class="chart-empty">Waiting for live samples</p></div>
+            <div class="legend"><span class="green">Energy</span><span class="amber">Hunger</span><span class="blue">Thirst</span><span class="purple">Mood</span></div>
+          </article>
+          <article class="panel">
+            <div class="panel-heading"><div><h2>Current goal</h2><p>Utility AI and GOAP</p></div><span class="pill" id="goal-pill">—</span></div>
+            <div id="goal-details" class="goal-details"></div>
+            <div class="section-label">Remaining plan</div>
+            <ol id="plan-list" class="plan-list"></ol>
+            <div class="section-label">Available utility scores (relative)</div>
+            <div id="goal-scores" class="bar-list"></div>
+          </article>
+          <article class="panel reflection-panel">
+            <div class="panel-heading"><div><h2>Reflection &amp; intentions</h2><p id="reflection-status">Ollama status pending</p></div><span id="reflection-count" class="pill">0 reflections</span></div>
+            <blockquote id="latest-reflection">No reflection recorded yet.</blockquote>
+            <small id="reflection-context" class="muted"></small>
+            <dl class="key-values" id="intention-details"></dl>
+          </article>
+          <article class="panel">
+            <div class="panel-heading"><div><h2>Cottage</h2><p>Current location and known resources</p></div><span id="location-pill" class="pill">—</span></div>
+            <div class="room-grid" id="room-grid"></div>
+          </article>
+          <article class="panel activity-panel">
+            <div class="panel-heading"><div><h2>Activity timeline</h2><p>Changes observed at simulation ticks</p></div></div>
+            <div id="activity-list" class="activity-list"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-heading"><div><h2>Memory &amp; learning</h2><p>Persistent experience and development</p></div><button class="text-button" data-view="memories">View memories →</button></div>
+            <div id="memory-overview" class="memory-overview"></div>
+          </article>
+        </div>
+      </section>
+      <section id="cognition" class="view" hidden>
+        <div class="page-heading"><div><p class="eyebrow">Cognitive state</p><h1>Emotions, personality &amp; learning</h1><p>Observe how Pip develops through experience.</p></div></div>
+        <div class="cognition-grid">
+          <article class="panel"><div class="panel-heading"><div><h2>Emotions</h2><p id="emotion-mood">Current emotional state</p></div></div><div id="emotions-list" class="bar-list spaced"></div></article>
+          <article class="panel"><div class="panel-heading"><div><h2>Personality</h2><p>Persistent traits</p></div></div><div id="personality-list" class="bar-list spaced"></div></article>
+          <article class="panel"><div class="panel-heading"><div><h2>Skills</h2><p>Proficiency, practice and demonstrations</p></div></div><div id="skills-list" class="skill-list"></div></article>
+          <article class="panel"><div class="panel-heading"><div><h2>Learned preferences</h2><p>Dislike −1 · neutral 0 · like +1</p></div></div><div id="preferences-list" class="preference-list"></div></article>
+          <article class="panel"><div class="panel-heading"><div><h2>Demonstrations</h2><p>Available teaching opportunities</p></div></div><div id="offers-list" class="simple-list"></div></article>
+          <article class="panel"><div class="panel-heading"><div><h2>Recent reflections</h2><p>Model-generated thoughts with their original context</p></div></div><div id="reflections-list" class="simple-list"></div></article>
+        </div>
+      </section>
+      <section id="memories" class="view" hidden>
+        <div class="page-heading"><div><p class="eyebrow">Persistent memory</p><h1>Pip's memories</h1><p>Browse recorded experiences, known facts and emotional associations.</p></div><button id="refresh-memories" class="button">Refresh</button></div>
+        <div id="memory-counts" class="memory-counts"></div>
+        <div class="memory-grid">
+          <article class="panel episode-panel">
+            <div class="panel-heading"><div><h2>Episodic memory</h2><p id="memory-load-status" aria-live="polite">Loading memories…</p></div></div>
+            <form id="memory-filters" class="filters">
+              <label>Activity<select id="filter-action"><option value="">All activities</option><option value="eat">Eating</option><option value="drink">Drinking</option><option value="sleep">Sleeping</option><option value="play">Playing</option><option value="explore">Exploring</option><option value="puzzle">Puzzles</option><option value="observe">Observing</option><option value="move">Movement</option></select></label>
+              <label>Location<select id="filter-location"><option value="">All locations</option></select></label>
+              <label>Outcome<select id="filter-outcome"><option value="">All outcomes</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="interrupted">Interrupted</option></select></label>
+              <label>Sort by<select id="filter-sort"><option value="">Most recent</option><option value="important">Importance</option></select></label>
+            </form>
+            <div id="episodes-list" class="episode-list"></div>
+            <div class="pagination">
+              <button id="previous-page" class="button" disabled>← Previous</button>
+              <span id="page-status" class="muted"></span>
+              <button id="next-page" class="button" disabled>Next →</button>
+            </div>
+          </article>
+          <article class="panel detail-panel">
+            <div class="panel-heading"><div><h2>Memory details</h2><p>Select an experience to inspect it.</p></div></div>
+            <div id="memory-detail" class="memory-detail"></div>
+          </article>
+          <article class="panel"><div class="panel-heading"><div><h2>Semantic memory</h2><p>Facts learned from observed experiences</p></div></div><div id="facts-list" class="table-wrap"></div></article>
+          <article class="panel"><div class="panel-heading"><div><h2>Emotional associations</h2><p>Average measured emotional change per activity and location</p></div></div><div id="associations-list" class="table-wrap"></div></article>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

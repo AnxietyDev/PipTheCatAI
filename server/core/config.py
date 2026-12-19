@@ -1,3 +1,5 @@
+import math
+import os
 from pathlib import Path
 
 
@@ -11,9 +13,13 @@ SAVE_FILE = DATA_DIR / "pip.json"
 
 
 # Simulation settings
-TIME_MULTIPLIER = 6.0
+TIME_MULTIPLIER = float(os.environ.get("PIP_TIME_MULTIPLIER", "6.0"))
+if not math.isfinite(TIME_MULTIPLIER) or TIME_MULTIPLIER <= 0:
+    raise ValueError("PIP_TIME_MULTIPLIER must be a positive, finite number")
+
 TICKS_PER_SECOND = 10
 AUTOSAVE_INTERVAL = 30
+MAX_SIMULATION_STEP = 60.0  # Simulated seconds
 
 # World settings
 STARTING_HOUR = 8
