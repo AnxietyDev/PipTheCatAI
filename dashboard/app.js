@@ -12,6 +12,40 @@ let memoryRequest = 0;
 let requestedEpisodes = null;
 let memoryOffset = 0;
 const MEMORY_PAGE_SIZE = 50;
+const viewerLink = new URLSearchParams(location.hash.slice(1));
+const viewerToken = viewerLink.get("token");
+let apiOrigin = location.origin;
+let accessDenied = false;
+let linkError = null;
+try {
+  const suppliedApi = viewerLink.get("api");
+  if (suppliedApi) {
+    const url = new URL(suppliedApi);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || url.pathname !== "/" || !viewerToken)
+      throw new Error("Open the complete viewer link provided by Pip's owner.");
+    apiOrigin = url.origin;
+  } else if (location.hostname.endsWith(".github.io")) {
+    throw new Error("Open the complete viewer link provided by Pip's owner.");
+  }
+} catch {
+  linkError = "Open the complete viewer link provided by Pip's owner.";
+}
+
+function denyAccess(message) {
+  accessDenied = true;
+  $("global-error").hidden = false;
+  $("global-error").textContent = message;
+  setConnection("Access link required", "offline");
+}
+
+async function apiFetch(path) {
+  const headers = viewerToken ? {"Authorization": "Bearer " + viewerToken} : {};
+  const response = await fetch(apiOrigin + path, {headers, cache:"no-store", credentials:"omit"});
+  if (response.status === 401) {
+    denyAccess("This viewer link is missing, invalid or expired. Ask Pip's owner for a new link.");
+  }
+  return response;
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -115,19 +149,28 @@ function receive(data) {
 }
 async function getSnapshot() {
   try {
-    const response=await fetch("/api/state",{cache:"no-store"});
+    const response=await apiFetch("/api/state");
     if(response.ok) receive(await response.json());
   } catch { setConnection("Disconnected","offline"); }
 }
 function connect() {
-  const socket=new WebSocket((location.protocol==="https:"?"wss:":"ws:")+"//"+location.host+"/ws");
-  socket.onopen=()=>{connected=true;retry=500;snapshot=null;setConnection("Connected","live");};
+  if(accessDenied || linkError) return;
+  const url=new URL("/ws",apiOrigin);
+  url.protocol=url.protocol==="https:"?"wss:":"ws:";
+  const socket=new WebSocket(url);
+  socket.onopen=()=>{
+    if(accessDenied){socket.close();return;}
+    if(viewerToken) socket.send(JSON.stringify({token:viewerToken}));
+    connected=true;retry=500;snapshot=null;setConnection("Connected","live");
+  };
   socket.onmessage=event=>{
     try { receive(JSON.parse(event.data)); }
     catch(error) { console.error("Invalid dashboard update",error); }
   };
-  socket.onclose=()=>{
+  socket.onclose=event=>{
     connected=false;
+    if(event.code===4401){denyAccess("This viewer link is missing, invalid or expired. Ask Pip's owner for a new link.");return;}
+    if(accessDenied)return;
     setConnection("Reconnecting","offline");
     getSnapshot();
     setTimeout(connect,retry);
@@ -311,6 +354,10 @@ function table(container,headers,rows) {
   node.append(head,body);container.append(node);
 }
 async function loadMemories() {
+  if (linkError || accessDenied) {
+    $("memory-load-status").textContent="A valid viewer link is required.";
+    return;
+  }
   const request=++memoryRequest;
   requestedEpisodes=snapshot?.memory.stats?.episodes ?? null;
   $("memory-load-status").textContent="Loading memories…";
@@ -319,7 +366,7 @@ async function loadMemories() {
     if($(id).value)params.set(key,$(id).value);
   if($("filter-sort").value==="important")params.set("important","true");
   try {
-    const response=await fetch("/api/memory?"+params,{cache:"no-store"});
+    const response=await apiFetch("/api/memory?"+params);
     if(!response.ok)throw new Error("Memory database is unavailable");
     const data=await response.json();
     if(request!==memoryRequest)return;
@@ -394,5 +441,5 @@ $("memory-filters").addEventListener("submit",event=>{event.preventDefault();mem
 $("refresh-memories").addEventListener("click",loadMemories);
 $("previous-page").addEventListener("click",()=>{memoryOffset=Math.max(0,memoryOffset-MEMORY_PAGE_SIZE);loadMemories();});
 $("next-page").addEventListener("click",()=>{memoryOffset+=MEMORY_PAGE_SIZE;loadMemories();});
-getSnapshot();
-connect();
+if(linkError) denyAccess(linkError);
+else {getSnapshot();connect();}

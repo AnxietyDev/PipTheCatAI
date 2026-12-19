@@ -4,6 +4,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
 from fastapi import WebSocketDisconnect
@@ -15,6 +16,7 @@ from server.core.creature import Creature
 from server.core.persistence import load_state, save_state
 from server.core.session_lock import SimulationAlreadyRunning, simulation_lock
 from server.dashboard.app import create_app
+from server.dashboard.sharing import viewer_links, verify_protected_backend
 from server.dashboard.state import StateHub
 from server.memory.recorder import MemoryRecorder
 from server.memory.store import MemoryStore
@@ -96,6 +98,74 @@ class DashboardTests(unittest.TestCase):
             with self.assertRaises(WebSocketDisconnect):
                 with client.websocket_connect("/ws", headers={"origin": "https://example.invalid"}):
                     pass
+
+    def test_shared_api_requires_token_and_allows_pages_origin(self):
+        hub = StateHub()
+        hub.publish(WorldClock(), Creature(), None, None, None, "Waiting", 0)
+        _, event, _ = self.sample_memory()
+        origin = "https://anxietydev.github.io"
+        token = "test-viewer-token"
+        headers = {"Authorization": "Bearer " + token, "Origin": origin}
+        with TestClient(create_app(
+            hub, start_simulation=False, share_token=token, share_origin=origin
+        )) as client:
+            for route in ("/api/state", "/api/memory", "/api/memory/" + event.event_id):
+                self.assertEqual(client.get(route).status_code, 401)
+                self.assertEqual(client.get(route, headers={"Authorization": "Bearer wrong"}).status_code, 401)
+                response = client.get(route, headers=headers)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["access-control-allow-origin"], origin)
+            preflight = client.options("/api/state", headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization",
+            })
+            self.assertEqual(preflight.status_code, 200)
+            self.assertIn("authorization", preflight.headers["access-control-allow-headers"].lower())
+            denied = client.options("/api/state", headers={
+                "Origin": "https://example.invalid",
+                "Access-Control-Request-Method": "GET",
+            })
+            self.assertEqual(denied.status_code, 400)
+
+    def test_shared_websocket_authenticates_before_sending_state(self):
+        hub = StateHub()
+        hub.publish(WorldClock(), Creature(), None, None, None, "Waiting", 0)
+        origin = "https://anxietydev.github.io"
+        with TestClient(create_app(
+            hub, start_simulation=False, share_token="test-viewer-token", share_origin=origin
+        )) as client:
+            with client.websocket_connect("/ws", headers={"origin": origin}) as websocket:
+                websocket.send_json({"token": "wrong"})
+                with self.assertRaises(WebSocketDisconnect) as error:
+                    websocket.receive_json()
+                self.assertEqual(error.exception.code, 4401)
+            with client.websocket_connect("/ws", headers={"origin": origin}) as websocket:
+                websocket.send_json({"token": "test-viewer-token"})
+                self.assertEqual(websocket.receive_json()["type"], "snapshot")
+            with self.assertRaises(WebSocketDisconnect):
+                with client.websocket_connect("/ws", headers={"origin": "https://example.invalid"}):
+                    pass
+
+    def test_viewer_link_keeps_token_in_fragment(self):
+        pages, direct = viewer_links(
+            "https://anxietydev.github.io/PipTheCatAI/",
+            "https://example-test.trycloudflare.com",
+            "test-token",
+        )
+        parsed = urlparse(pages)
+        self.assertEqual(parsed.query, "")
+        self.assertEqual(parse_qs(parsed.fragment), {
+            "api": ["https://example-test.trycloudflare.com"], "token": ["test-token"],
+        })
+        self.assertEqual(parse_qs(urlparse(direct).fragment), {"token": ["test-token"]})
+        with self.assertRaises(ValueError):
+            viewer_links("https://example.net/", "http://example.net", "test-token")
+
+    def test_tunnel_preflight_rejects_unprotected_backend(self):
+        with patch("server.dashboard.sharing.urlopen"):
+            with self.assertRaisesRegex(RuntimeError, "not access-protected"):
+                verify_protected_backend(8000, "test-token")
 
     def test_memory_endpoints_are_read_only_and_filterable(self):
         pip, event, store = self.sample_memory()

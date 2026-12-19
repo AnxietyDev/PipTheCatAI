@@ -114,7 +114,9 @@ availability. Prefer small, cohesive modules with explicit inputs and outputs.
 | `client/` | Future Godot project. |
 | `server/dashboard/app.py` | FastAPI application, live WebSocket stream, read-only memory endpoints, and simulation lifecycle. |
 | `server/dashboard/state.py` | Detached telemetry snapshots, bounded metric history, and sampled activity timeline. |
-| `server/dashboard/__main__.py` | Local dashboard entry point and optional isolated save selection. |
+| `server/dashboard/__main__.py` | Dashboard entry point, isolated save selection, and optional authenticated remote sharing. |
+| `server/dashboard/sharing.py` | Secret viewer links, protected-backend verification, and temporary Cloudflare Tunnel lifecycle. |
+| `.github/workflows/pages.yml` | Static-only GitHub Pages viewer deployment workflow. |
 | `dashboard/` | Browser interface (HTML, CSS, and plain JavaScript). |
 | `assets/`, `docs/`, `tests/` | Project assets, documentation, and automated tests. |
 | `data/pip.json` | Pip's existing persistent save, ignored by Git. |
@@ -284,7 +286,7 @@ as phases advance.
 | 5 | Persistent memory | Initial implementation complete; episodic, semantic, and emotional memory, SQLite retrieval, action integration, crash-safe checkpoint replay, and monitoring implemented. Contextual recall/consolidation can be built on this foundation. |
 | 6 | Cognitive evolution and learning | Complete for the initial world; preference and personality learning, performance-based skills, contextual recall, discovery, optional teaching demonstrations, mastery-driven goals, and checkpoint recovery implemented. Expand with future world activities and social interaction. |
 | 7 | Advanced LLM integration | Complete for the initial world; asynchronous contextual reflections, ranked episodic recall, structured outputs, optional immediate suggestions and persistent follow-up intentions, outcome tracking, failure recovery, and live local-model verification implemented. |
-| 8 | Live developer dashboard | In progress; live overview, cognition, memory browser, FastAPI, WebSocket snapshots, trend charts, and single-writer protection implemented. |
+| 8 | Live developer dashboard | In progress; live overview, cognition, memory browser, FastAPI, WebSocket snapshots, trend charts, single-writer protection, and link-authenticated sharing support implemented. GitHub Pages deployment awaits owner push/setup. |
 | 9 | Godot pixel-art environment | Pending; build cottage, garden, and world presentation. |
 | 10 | Human player interaction | Pending; owner controls a character who can visit and interact. |
 | 11 | Hobbies and game development tools | Pending; provide opportunities for independent exploration and creative learning. |
@@ -669,6 +671,64 @@ the dashboard integration tests. On Windows, running these tests needs local
 socket/event loop access; the restricted development sandbox required an
 approved unsandboxed test command. The pinned Starlette/HTTPX TestClient
 currently emits a deprecation warning recommending httpx2, but the tests pass.
+
+### Share the dashboard with people who have a link
+
+The owner chose link-based viewer access and will push repository changes
+personally. No remote Git commit, push, Pages settings change, or live data
+publication should be performed on their behalf unless they request it.
+
+The GitHub Pages workflow packages only `dashboard/index.html`, the stylesheet,
+and the JavaScript. It never copies Pip's saves, database, token, or backend
+code into the Pages artifact. The static shell uses relative asset URLs and
+can connect to a protected HTTPS backend supplied in the viewer link fragment.
+The shell is publicly hostable, while live API and WebSocket data require the
+individual share token contained in the link.
+
+The repository is `AnxietyDev/PipTheCatAI` and the expected Pages URL is
+`https://anxietydev.github.io/PipTheCatAI/`. To publish, the owner can commit
+and push the sharing files through GitHub Desktop, then select **GitHub Actions**
+in the repository's Settings > Pages > Source. Run **Publish Pip viewer** from
+the Actions tab if the workflow did not deploy automatically. GitHub Pages must
+be available for the repository's visibility and account plan. See
+[GitHub Pages custom workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+
+The signed Cloudflare `cloudflared.exe` release was installed in the ignored
+`.tools/` directory on the development PC. Stop a previous simulation and run:
+
+```powershell
+.\.venv\Scripts\python.exe -m server.dashboard --share
+```
+
+This command generates a random bearer token for the session, binds the
+authenticated backend to localhost, verifies that the server rejects requests
+without the token and is running, then starts a temporary Cloudflare Quick
+Tunnel using HTTP/2. It prints a local owner link immediately and the GitHub
+Pages and direct viewer links after Cloudflare registers the tunnel. The direct viewer link works before Pages is published. Share
+the full link only with intended viewers. The token is in the URL fragment
+and is sent in an Authorization header for HTTP or the first WebSocket
+authentication message, rather than in public site files or the WebSocket
+query string. Remote API access is read-only. The approved Pages origin is the
+only additional cross-origin browser origin accepted. Closing the sharing
+process stops the tunnel, and restarting generates a new token and temporary
+hostname. Anyone with the full link can pass it on.
+
+The sharing tests verified HTTP and WebSocket authentication, exact Pages
+CORS, token fragments, rejection of an unprotected local origin, and the
+actual browser with and without a token. A synthetic public tunnel test also
+verified HTTP 401 for missing tokens, authenticated external HTTPS and
+WebSocket access, and rejection of an incorrect WebSocket token. It used
+the public DNS answer because Windows's local resolver could not resolve
+the temporary hostname during the test. The owner can use the printed
+local link without depending on public DNS.
+
+The tunnel is for development and only works while Pip and the PC are
+running. Production sharing can use a stable HTTPS address on the eventual VPS.
+An existing HTTPS reverse proxy/tunnel can be supplied with
+`--share --public-url https://your-backend.example`. Normal dashboard launches
+without `--share` remain local-only. Do not tunnel an ordinary unprotected
+dashboard. See [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+and [official downloads](https://developers.cloudflare.com/tunnel/downloads/).
 
 Continue Phase 8 with additional developer controls and longer-term monitoring
 as needed. Later phases will extend the same API for the Godot client, human
