@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Configuration
+.env
+
+# Creature memories and save data
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Godot
+.godot/
+
+# Logs
+*.log
+
+# Editor
+.vscode/
+
+# Operating system
+.DS_Store
+Thumbs.db
