@@ -9,10 +9,13 @@ class WorldClock:
 
     total_seconds: float = config.STARTING_HOUR * 3600
 
-    def update(self, delta_time: float):
+    def update(self, delta_time: float, multiplier: float | None = None):
         if not isfinite(delta_time) or delta_time < 0:
             raise ValueError("Real elapsed time must be finite and non-negative")
-        self.total_seconds += delta_time * config.TIME_MULTIPLIER
+        speed = config.TIME_MULTIPLIER if multiplier is None else multiplier
+        if not isfinite(speed) or speed <= 0:
+            raise ValueError("Time multiplier must be finite and positive")
+        self.total_seconds += delta_time * speed
 
     @property
     def hour(self):

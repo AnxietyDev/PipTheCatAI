@@ -43,9 +43,22 @@
           <div class="current-state"><i></i><span id="activity-status">Starting</span></div>
         </div>
         <div id="need-cards" class="metrics"></div>
+        <article id="developer-panel" class="panel" hidden>
+          <div class="panel-heading"><div><h2>Developer controls</h2><p id="checkpoint-status">Waiting for checkpoint</p></div></div>
+          <div class="filters">
+            <button id="pause-simulation" class="button" disabled>Pause</button>
+            <label>Time speed<select id="developer-speed"><option value="1">1x</option><option value="6">6x</option><option value="60">60x</option><option value="360">360x</option><option value="1440">1440x</option></select></label>
+            <button id="save-simulation" class="button" disabled>Save now</button>
+            <label>Demonstration<select id="lesson-activity"><option value="play">Playing</option><option value="explore">Exploring</option><option value="puzzle">Puzzles</option></select></label>
+            <button id="offer-lesson" class="button" disabled>Offer lesson</button>
+          </div>
+          <p id="developer-feedback" class="muted" role="status"></p>
+        </article>
         <div class="overview-grid">
           <article class="panel chart-panel">
-            <div class="panel-heading"><div><h2>Biological &amp; emotional trends</h2><p>Recent live samples in simulated time</p></div><span id="sample-count" class="pill">0 samples</span></div>
+            <div class="panel-heading"><div><h2>Biological &amp; emotional trends</h2><p>Measurements in simulated time</p></div><span id="sample-count" class="pill">0 samples</span></div>
+            <label>History <select id="history-range"><option value="0">Live</option><option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option></select></label>
+            <p id="history-feedback" class="muted" role="status"></p>
             <div class="chart-container"><canvas id="trend-chart" role="img" aria-label="Live energy, hunger, thirst, and mood trend chart"></canvas><p id="chart-empty" class="chart-empty">Waiting for live samples</p></div>
             <div class="legend"><span class="green">Energy</span><span class="amber">Hunger</span><span class="blue">Thirst</span><span class="purple">Mood</span></div>
           </article>

@@ -1,4 +1,5 @@
 import argparse
+import secrets
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -25,8 +26,10 @@ def main():
 
     if args.public_url and not args.share:
         parser.error("--public-url requires --share")
+    owner_token = secrets.token_urlsafe(32)
     if not args.share:
-        uvicorn.run(create_app(), host="127.0.0.1", port=args.port, access_log=False)
+        print(f"Local owner dashboard: http://127.0.0.1:{args.port}/#owner={owner_token}", flush=True)
+        uvicorn.run(create_app(owner_token=owner_token), host="127.0.0.1", port=args.port, access_log=False)
         return
 
     try:
@@ -41,8 +44,8 @@ def main():
     if args.public_url is None and executable is None:
         parser.error("Install cloudflared or place cloudflared.exe in .tools before using --share.")
 
-    sharing = ViewerSharing(args.port, args.pages_url, executable, args.public_url)
-    app = create_app(share_token=sharing.token, share_origin=pages_origin)
+    sharing = ViewerSharing(args.port, args.pages_url, executable, args.public_url, owner_token=owner_token)
+    app = create_app(share_token=sharing.token, share_origin=pages_origin, owner_token=owner_token)
     server = uvicorn.Server(uvicorn.Config(
         app, host="127.0.0.1", port=args.port, access_log=False, ws_max_size=4096
     ))

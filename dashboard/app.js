@@ -14,6 +14,8 @@ let memoryOffset = 0;
 const MEMORY_PAGE_SIZE = 50;
 const viewerLink = new URLSearchParams(location.hash.slice(1));
 const viewerToken = viewerLink.get("token");
+const ownerToken = !viewerLink.has("api") && ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)
+  ? viewerLink.get("owner") : null;
 let apiOrigin = location.origin;
 let accessDenied = false;
 let linkError = null;
@@ -46,6 +48,89 @@ async function apiFetch(path) {
   }
   return response;
 }
+
+let historySamples = [];
+let historyRequest = 0;
+let developerBusy = false;
+const ownerButtons = [$("pause-simulation"), $("save-simulation"), $("offer-lesson"), $("developer-speed")];
+$("developer-panel").hidden = !ownerToken;
+
+function updateDeveloper(data) {
+  if (!ownerToken || !data.runtime) return;
+  const runtime = data.runtime;
+  $("pause-simulation").textContent = runtime.paused ? "Resume" : "Pause";
+  const speed = $("developer-speed");
+  if (!Array.from(speed.options).some(option => Number(option.value) === runtime.multiplier)) {
+    speed.add(new Option(runtime.multiplier + "x", runtime.multiplier));
+  }
+  if (!developerBusy) speed.value = runtime.multiplier;
+  for (const button of ownerButtons) button.disabled = developerBusy || data.status !== "running";
+  $("checkpoint-status").textContent = runtime.last_checkpoint === null
+    ? "Waiting for checkpoint" : "Last saved " + worldTime(runtime.last_checkpoint);
+}
+
+async function developerCommand(endpoint, command) {
+  if (!ownerToken || developerBusy) return;
+  developerBusy = true;
+  for (const button of ownerButtons) button.disabled = true;
+  try {
+    const headers = {"Content-Type":"application/json", "X-Pip-Owner":ownerToken};
+    if (viewerToken) headers.Authorization = "Bearer " + viewerToken;
+    const response = await fetch("/api/developer/" + endpoint, {
+      method:"POST", headers, body:JSON.stringify(command), credentials:"omit"
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Invalid command");
+    $("developer-feedback").textContent = endpoint === "lessons"
+      ? "Demonstration offered in " + result.location + ". Pip can choose whether to observe." : "Request accepted.";
+  } catch (error) {
+    $("developer-feedback").textContent = error.message;
+  } finally {
+    developerBusy = false;
+    if (snapshot) updateDeveloper(snapshot);
+  }
+}
+
+$("pause-simulation").addEventListener("click", () => developerCommand("controls", {paused:!snapshot.runtime.paused}));
+$("save-simulation").addEventListener("click", () => developerCommand("controls", {checkpoint:true}));
+$("developer-speed").addEventListener("change", () => developerCommand("controls", {multiplier:Number($("developer-speed").value)}));
+$("offer-lesson").addEventListener("click", () => developerCommand("lessons", {activity:$("lesson-activity").value}));
+
+function chartHistory(data) {
+  const days = Number($("history-range").value);
+  if (!days) return data.history;
+  const cutoff = data.clock.total_seconds - days * 86400;
+  const samples = new Map();
+  for (const sample of [...historySamples, ...data.history]) {
+    if (sample.world_seconds >= cutoff && sample.world_seconds <= data.clock.total_seconds) samples.set(sample.world_seconds, sample);
+  }
+  return Array.from(samples.values()).sort((a,b) => a.world_seconds-b.world_seconds);
+}
+
+async function loadHistory() {
+  const request = ++historyRequest;
+  const days = Number($("history-range").value);
+  if (!days) return;
+  try {
+    const response = await apiFetch("/api/history?days=" + days);
+    if (!response.ok) throw new Error("Saved history unavailable");
+    const samples = await response.json();
+    if (request !== historyRequest) return;
+    historySamples = samples;
+    $("history-feedback").textContent = samples.length ? "Saved and recent samples" : "No saved samples in this range yet";
+    if (snapshot && currentView === "overview") drawChart(chartHistory(snapshot));
+  } catch (error) {
+    if (request === historyRequest) $("history-feedback").textContent = error.message;
+  }
+}
+
+$("history-range").addEventListener("change", () => {
+  historySamples = [];
+  $("history-feedback").textContent = "";
+  if (snapshot) drawChart(chartHistory(snapshot));
+  loadHistory();
+});
+setInterval(() => { if (snapshot && currentView === "overview" && !accessDenied) loadHistory(); }, 15000);
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -130,8 +215,9 @@ function receive(data) {
   }
   if (snapshot && data.sequence < snapshot.sequence) return;
   snapshot=data;
+  updateDeveloper(data);
   setConnection(data.status==="running" ? (connected?"Live":"HTTP snapshot") : human(data.status),data.status==="running"?"live":"offline");
-  const warnings=[data.error,data.memory.error,data.learning.error].filter(Boolean);
+  const warnings=[data.error,data.memory.error,data.learning.error,data.telemetry_error].filter(Boolean);
   $("global-error").hidden=warnings.length===0;
   $("global-error").textContent=warnings.join(" · ");
   $("world-clock").textContent=data.clock.season+" · Day "+data.clock.day+" · "+data.clock.time;
@@ -183,6 +269,7 @@ function renderOverview(data) {
   const creature=data.creature;
   $("current-subtitle").textContent=creature.name+" is in the "+creature.location.toLowerCase()+" · "+creature.age_days+(creature.age_days===1?" simulated day old":" simulated days old");
   $("activity-status").textContent=creature.activity;
+  if (data.runtime?.paused) $("activity-status").textContent = "Paused";
   $("need-cards").replaceChildren();
   const metrics=[
     ["Energy",data.needs.energy,"energy",creature.sleeping?"Resting":data.needs.energy>=65?"Rested":data.needs.energy>=40?"Energy declining":"Tired"],
@@ -255,7 +342,7 @@ function renderOverview(data) {
   $("memory-overview").replaceChildren(
     miniStat("Episodes",stats?.episodes),miniStat("Semantic facts",stats?.facts),
     miniStat("Emotional associations",stats?.associations),miniStat("Experiences processed",data.learning.processed_episodes));
-  drawChart(data.history);
+  drawChart(chartHistory(data));
 }
 
 function drawChart(history) {
@@ -288,7 +375,7 @@ function drawChart(history) {
   ctx.fillStyle="#a3b0b8";ctx.textBaseline="top";ctx.textAlign="left";
   ctx.fillText(worldTime(first),left,bottom+8);ctx.textAlign="right";ctx.fillText(worldTime(last),right,bottom+8);
 }
-new ResizeObserver(()=>{if(snapshot&&currentView==="overview")drawChart(snapshot.history);}).observe($("trend-chart"));
+new ResizeObserver(()=>{if(snapshot&&currentView==="overview")drawChart(chartHistory(snapshot));}).observe($("trend-chart"));
 
 function renderCognition(data) {
   $("emotion-mood").textContent=data.mood_description+" · mood "+number(data.emotions.mood)+"%";

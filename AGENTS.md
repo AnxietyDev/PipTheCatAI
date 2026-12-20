@@ -112,8 +112,10 @@ availability. Prefer small, cohesive modules with explicit inputs and outputs.
 | `server/world/cottage.py` | Initial cottage room graph, food, water, bed, toy and puzzle locations, and shortest-route search. |
 | `server/communication/` | Future communication services. |
 | `client/` | Future Godot project. |
-| `server/dashboard/app.py` | FastAPI application, live WebSocket stream, read-only memory endpoints, and simulation lifecycle. |
+| `server/dashboard/app.py` | FastAPI application, live WebSocket stream, read-only memory/history endpoints, local developer controls, and simulation lifecycle. |
 | `server/dashboard/state.py` | Detached telemetry snapshots, bounded metric history, and sampled activity timeline. |
+| `server/dashboard/telemetry.py` | Persistent checkpointed biological and mood samples for historical charts. |
+| `server/core/runtime_controls.py` | Thread-safe simulation pause, speed and checkpoint requests. |
 | `server/dashboard/__main__.py` | Dashboard entry point, isolated save selection, and optional authenticated remote sharing. |
 | `server/dashboard/sharing.py` | Secret viewer links, protected-backend verification, and temporary Cloudflare Tunnel lifecycle. |
 | `.github/workflows/pages.yml` | Static-only GitHub Pages viewer deployment workflow. |
@@ -237,11 +239,10 @@ point is:
 This command loads and periodically saves the real `data/pip.json`, including
 on normal shutdown with Ctrl+C. Use an isolated save when testing.
 
-The intended production speed is 6x. The current development configuration
-uses a 1440x default, which was already present when Phase 7 began. Set an
-explicit time multiplier for the PowerShell session as needed; this still
-uses the configured save path. For normal production-speed development,
-use 6 instead of 360.
+The default simulation speed is 6x, matching the intended production speed.
+Set an explicit time multiplier for accelerated development as needed; this
+still uses the configured save path. The developer dashboard also allows
+changing speed within the current session.
 
 ```powershell
 $env:PIP_TIME_MULTIPLIER = "360"
@@ -274,7 +275,7 @@ The live inference smoke test is separate from deterministic tests.
 
 ## Development roadmap and status
 
-Status based on repository inspection on 19 December 2026. Update this section
+Status based on repository inspection on 20 December 2026. Update this section
 as phases advance.
 
 | Phase | Objective | Status |
@@ -286,7 +287,7 @@ as phases advance.
 | 5 | Persistent memory | Initial implementation complete; episodic, semantic, and emotional memory, SQLite retrieval, action integration, crash-safe checkpoint replay, and monitoring implemented. Contextual recall/consolidation can be built on this foundation. |
 | 6 | Cognitive evolution and learning | Complete for the initial world; preference and personality learning, performance-based skills, contextual recall, discovery, optional teaching demonstrations, mastery-driven goals, and checkpoint recovery implemented. Expand with future world activities and social interaction. |
 | 7 | Advanced LLM integration | Complete for the initial world; asynchronous contextual reflections, ranked episodic recall, structured outputs, optional immediate suggestions and persistent follow-up intentions, outcome tracking, failure recovery, and live local-model verification implemented. |
-| 8 | Live developer dashboard | In progress; live overview, cognition, memory browser, FastAPI, WebSocket snapshots, trend charts, single-writer protection, and link-authenticated sharing support implemented. GitHub Pages deployment awaits owner push/setup. |
+| 8 | Live developer dashboard | Complete; live overview, cognition, memory browser, FastAPI, WebSocket snapshots, persistent trend history, local owner controls, teaching offers, single-writer protection, and link-authenticated viewer sharing implemented. GitHub Pages deployment awaits owner push/setup. |
 | 9 | Godot pixel-art environment | Pending; build cottage, garden, and world presentation. |
 | 10 | Human player interaction | Pending; owner controls a character who can visit and interact. |
 | 11 | Hobbies and game development tools | Pending; provide opportunities for independent exploration and creative learning. |
@@ -306,9 +307,8 @@ Phase 6 implements gradual experience-driven changes to the traits relevant
 to current leisure activities.
 
 The terminal shows all eleven emotions, mood, and twelve personality traits.
-The intended production multiplier is 6x; the current development default
-is 1440x. The `PIP_TIME_MULTIPLIER` environment variable overrides either
-setting. Long simulation updates
+The default multiplier is 6x. The `PIP_TIME_MULTIPLIER` environment variable
+overrides this setting. Long simulation updates
 are processed in at most 60 simulated-second steps to account for sleep/wake
 transitions and biological/emotional processing during delayed updates.
 
@@ -601,7 +601,7 @@ set before running it:
 | `PIP_OLLAMA_TIMEOUT` | 45 | HTTP socket timeout in seconds. |
 | `PIP_INTENTION_LIFETIME` | 86400 | Maximum simulated seconds from a reflection's context for its follow-up intention. |
 
-With the current 1440x development speed a response may arrive several
+At an accelerated 1440x development speed a response may arrive several
 simulated hours later. The reflection remains timestamped to its original
 context, while stale immediate goal suggestions are discarded and a still
 valid longer-term intention may be considered. No model inference is required
@@ -609,7 +609,7 @@ for the continuous simulation.
 
 ### Phase 8 implementation
 
-The initial live developer dashboard is implemented. It uses FastAPI, Uvicorn
+The live developer dashboard is implemented. It uses FastAPI, Uvicorn
 and WebSockets with a plain HTML/CSS/JavaScript frontend. The installed
 versions match the relevant pins in `requirements.txt`. The original
 terminal entry point remains available.
@@ -640,6 +640,19 @@ and dashboard entry points from simultaneously writing the same lifetime save.
 - HTTP `/api/state` supplies the latest snapshot and `/ws` streams updates.
   The dashboard binds to localhost by default. Browser cross-origin WebSocket
   requests are rejected.
+- The local owner link unlocks pause/resume, session time-speed adjustment,
+  an immediate durable checkpoint request, and optional play, exploration,
+  and puzzle demonstrations. The simulation consumes runtime controls at tick
+  boundaries. Pausing freezes simulated time, biology, behaviour and reflection
+  scheduling while real-time checkpointing continues. Teaching offers use the
+  existing durable learning queue and Pip chooses whether to observe them.
+- `server/dashboard/telemetry.py` stores sampled needs and mood in the ignored
+  SQLite file adjacent to the selected save (`pip.telemetry.sqlite3` by default).
+  Measurements are sampled about every 15 simulated minutes and written only
+  after successful simulation checkpoints. The read-only `/api/history` route
+  provides bounded chart data for up to 30 simulated days. The interface offers
+  Live, 1-day, 7-day and 30-day ranges. Historical measurements begin with the
+  first run of this version of the dashboard.
 - Tests cover detached and bounded snapshots, locking, HTTP and WebSocket
   routes, memory filters/pagination, read-only access, unavailable memory,
   cross-origin rejection, and the real ASGI lifespan with graceful saving.
@@ -656,7 +669,7 @@ root:
 .\.venv\Scripts\python.exe -m server.dashboard
 ```
 
-Open `http://127.0.0.1:8000` in your browser. The dashboard process runs Pip's
+Open the local owner dashboard link printed in the terminal. The dashboard process runs Pip's
 simulation and saves normal checkpoints. Ctrl+C stops it and saves her state.
 Use `--port 8001` to select a different local port, or `--save <path>` to use
 an explicitly isolated save; SQLite memory follows the selected save filename.
@@ -700,7 +713,7 @@ The signed Cloudflare `cloudflared.exe` release was installed in the ignored
 .\.venv\Scripts\python.exe -m server.dashboard --share
 ```
 
-This command generates a random bearer token for the session, binds the
+This command generates separate random viewer and owner tokens for the session, binds the
 authenticated backend to localhost, verifies that the server rejects requests
 without the token and is running, then starts a temporary Cloudflare Quick
 Tunnel using HTTP/2. It prints a local owner link immediately and the GitHub
@@ -708,7 +721,9 @@ Pages and direct viewer links after Cloudflare registers the tunnel. The direct 
 the full link only with intended viewers. The token is in the URL fragment
 and is sent in an Authorization header for HTTP or the first WebSocket
 authentication message, rather than in public site files or the WebSocket
-query string. Remote API access is read-only. The approved Pages origin is the
+query string. Remote API access is read-only. Keep the local owner link private;
+developer endpoints require its separate owner token and local same-origin access.
+The approved Pages origin is the
 only additional cross-origin browser origin accepted. Closing the sharing
 process stops the tunnel, and restarting generates a new token and temporary
 hostname. Anyone with the full link can pass it on.
@@ -730,8 +745,10 @@ without `--share` remain local-only. Do not tunnel an ordinary unprotected
 dashboard. See [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
 and [official downloads](https://developers.cloudflare.com/tunnel/downloads/).
 
-Continue Phase 8 with additional developer controls and longer-term monitoring
-as needed. Later phases will extend the same API for the Godot client, human
+Phase 8 is complete. Begin Phase 9 by creating a Godot 4 client that consumes
+authoritative snapshots of the initial cottage and Pip's activity, followed by
+pixel-art rooms, animated movement, and day/night presentation. Later phases
+will extend the same API for the Godot client, human
 interaction, creative tools, and new world opportunities. Pip's interests
 should continue developing from experiences and learned preferences.
 

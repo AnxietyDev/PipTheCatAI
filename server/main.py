@@ -1,7 +1,7 @@
 import os
 import sqlite3
 import time
-from dataclasses import fields
+from dataclasses import fields, replace
 
 from server.behaviour.controller import BehaviourController
 from server.behaviour.domain import build_actions
@@ -9,6 +9,7 @@ from server.behaviour.utility import score_goals
 from server.core import config
 from server.core.persistence import load_state, save_state
 from server.core.session_lock import simulation_lock
+from server.core.runtime_controls import RuntimeControls
 from server.intelligence.scheduler import ReflectionScheduler
 from server.intelligence.settings import ReflectionSettings
 from server.learning.engine import (
@@ -257,12 +258,14 @@ def checkpoint(clock, pip):
     return memory_stats, memory_error, learning_error
 
 
-def main(observer=None, stop_event=None, terminal=True):
+def main(observer=None, stop_event=None, terminal=True, controls=None):
     with simulation_lock(config.SAVE_FILE):
-        run_simulation(observer, stop_event, terminal)
+        run_simulation(observer, stop_event, terminal, controls)
 
 
-def run_simulation(observer=None, stop_event=None, terminal=True):
+def run_simulation(observer=None, stop_event=None, terminal=True, controls=None):
+    controls = controls if controls is not None else RuntimeControls(config.TIME_MULTIPLIER)
+    runtime, _ = controls.take()
 
     clock, pip = load_state()
     recorder = MemoryRecorder(clock.total_seconds - pip.age_seconds)
@@ -287,7 +290,7 @@ def run_simulation(observer=None, stop_event=None, terminal=True):
     last_save = previous_time
     last_display = previous_time - 1
     if observer is not None:
-        observer(clock, pip, memory_stats, memory_error, learning_error, reflections.status, previous_time)
+        observer(clock, pip, memory_stats, memory_error, learning_error, reflections.status, previous_time, runtime)
 
     try:
         try:
@@ -298,11 +301,12 @@ def run_simulation(observer=None, stop_event=None, terminal=True):
                 delta_time = current_time - previous_time
                 previous_time = current_time
 
-                simulated_seconds = delta_time * config.TIME_MULTIPLIER
-
-                clock.update(delta_time)
-                behaviour.advance(pip, simulated_seconds)
-                reflections.tick(clock, pip, current_time)
+                runtime, save_requested = controls.take()
+                if not runtime.paused:
+                    simulated_seconds = delta_time * runtime.multiplier
+                    clock.update(delta_time, runtime.multiplier)
+                    behaviour.advance(pip, simulated_seconds)
+                    reflections.tick(clock, pip, current_time)
 
                 if terminal and current_time - last_display >= 1:
 
@@ -312,13 +316,16 @@ def run_simulation(observer=None, stop_event=None, terminal=True):
                     )
                     last_display = current_time
 
-                if current_time - last_save >= config.AUTOSAVE_INTERVAL:
+                saved = save_requested or current_time - last_save >= config.AUTOSAVE_INTERVAL
+                if saved:
 
                     memory_stats, memory_error, learning_error = checkpoint(clock, pip)
                     last_save = current_time
+                    controls.mark_checkpoint(clock.total_seconds)
+                    runtime = replace(runtime, last_checkpoint=clock.total_seconds)
 
                 if observer is not None:
-                    observer(clock, pip, memory_stats, memory_error, learning_error, reflections.status, current_time)
+                    observer(clock, pip, memory_stats, memory_error, learning_error, reflections.status, current_time, runtime, saved)
 
                 if stop_event is None:
                     time.sleep(1 / config.TICKS_PER_SECOND)
@@ -329,7 +336,10 @@ def run_simulation(observer=None, stop_event=None, terminal=True):
             pass
 
         print("\nStopping simulation...")
-        _, memory_error, learning_error = checkpoint(clock, pip)
+        memory_stats, memory_error, learning_error = checkpoint(clock, pip)
+        runtime = controls.mark_checkpoint(clock.total_seconds)
+        if observer is not None:
+            observer(clock, pip, memory_stats, memory_error, learning_error, reflections.status, time.monotonic(), runtime, True)
         if memory_error:
             print(f"Memory storage unavailable; pending experiences saved: {memory_error}")
         if learning_error:

@@ -8,18 +8,35 @@ from pathlib import Path
 from threading import Event, Thread
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from server import main as simulation
 from server.core import config
+from server.core.runtime_controls import RuntimeControls
+from server.behaviour.utility import RESOURCE_GOALS
+from server.learning.skills import ACTIVITY_SKILLS
+from server.world.cottage import DEFAULT_COTTAGE
 from server.dashboard.state import StateHub
+from server.dashboard.telemetry import TelemetryStore
 from server.memory.store import MemorySchemaError, MemoryStore
 
 
 STATIC_DIR = config.ROOT_DIR / "dashboard"
+
+
+class ControlRequest(BaseModel):
+    paused: bool | None = None
+    multiplier: float | None = Field(default=None, ge=0.1, le=3600, allow_inf_nan=False)
+    checkpoint: bool = False
+
+
+class LessonRequest(BaseModel):
+    activity: str
+    location: str | None = None
 
 
 def create_app(
@@ -29,13 +46,16 @@ def create_app(
     memory_path: Path | None = None,
     share_token: str | None = None,
     share_origin: str | None = None,
+    owner_token: str | None = None,
 ) -> FastAPI:
     if share_token is not None and not share_token:
         raise ValueError("The viewer token must not be empty")
     if share_origin is not None and share_token is None:
         raise ValueError("Remote viewer access requires a token")
 
-    state = hub if hub is not None else StateHub()
+    telemetry = TelemetryStore(config.SAVE_FILE.with_suffix(".telemetry.sqlite3"))
+    state = hub if hub is not None else StateHub(telemetry)
+    controls = RuntimeControls(config.TIME_MULTIPLIER)
     database = memory_path if memory_path is not None else config.SAVE_FILE.with_suffix(".memory.sqlite3")
 
     @asynccontextmanager
@@ -45,7 +65,7 @@ def create_app(
         if start_simulation:
             def run():
                 try:
-                    simulation.main(observer=state.publish, stop_event=stop, terminal=False)
+                    simulation.main(observer=state.publish, stop_event=stop, terminal=False, controls=controls)
                 except Exception as error:
                     state.set_status("error", str(error))
                 else:
@@ -84,6 +104,45 @@ def create_app(
             raise HTTPException(status_code=401, detail="A valid viewer link is required")
 
     api = APIRouter(prefix="/api", dependencies=[Depends(require_viewer)])
+
+    def require_owner(request: Request, x_pip_owner: str | None = Header(default=None)):
+        local = request.url.hostname in ("localhost", "127.0.0.1", "::1")
+        origin = request.headers.get("origin")
+        if (not local or (origin is not None and origin != str(request.base_url).rstrip("/"))
+                or not owner_token or not x_pip_owner
+                or not hmac.compare_digest(x_pip_owner.encode(), owner_token.encode())):
+            raise HTTPException(status_code=403, detail="Local owner access is required")
+        if not start_simulation or state.snapshot()["status"] != "running":
+            raise HTTPException(status_code=409, detail="Simulation is not running")
+
+    @api.post("/developer/controls", dependencies=[Depends(require_owner)])
+    def developer_controls(command: ControlRequest):
+        return asdict(controls.request(**command.model_dump()))
+
+    @api.post("/developer/lessons", dependencies=[Depends(require_owner)])
+    def developer_lessons(command: LessonRequest):
+        if command.activity not in ACTIVITY_SKILLS:
+            raise HTTPException(status_code=422, detail="Unknown demonstration")
+        resource = RESOURCE_GOALS.get(command.activity)
+        required_room = DEFAULT_COTTAGE.resources.get(resource)
+        room = command.location or required_room or "Garden"
+        if room not in DEFAULT_COTTAGE.rooms or (required_room and room != required_room):
+            raise HTTPException(status_code=422, detail="Invalid demonstration location")
+        try:
+            offer = MemoryStore(database).offer_lesson(command.activity, room)
+        except (sqlite3.Error, MemorySchemaError, OSError) as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        controls.request(checkpoint=True)
+        return asdict(offer)
+
+    @api.get("/history")
+    def history(days: int = Query(1, ge=1, le=30)):
+        snapshot = state.snapshot()
+        try:
+            samples = telemetry.history(snapshot["clock"]["total_seconds"], days) if "clock" in snapshot else []
+        except (sqlite3.Error, OSError) as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        return JSONResponse(samples, headers={"Cache-Control": "no-store"})
 
     @app.get("/", include_in_schema=False)
     def index():

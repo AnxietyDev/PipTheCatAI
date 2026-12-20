@@ -18,6 +18,7 @@ from server.core.session_lock import SimulationAlreadyRunning, simulation_lock
 from server.dashboard.app import create_app
 from server.dashboard.sharing import viewer_links, verify_protected_backend
 from server.dashboard.state import StateHub
+from server.dashboard.telemetry import TelemetryStore
 from server.memory.recorder import MemoryRecorder
 from server.memory.store import MemoryStore
 
@@ -224,6 +225,63 @@ class DashboardTests(unittest.TestCase):
         self.assertGreater(pip.age_seconds, 0)
         self.assertAlmostEqual(clock.total_seconds - 28800, pip.age_seconds, places=5)
         self.assertTrue(self.database.exists())
+
+    def test_owner_controls_and_read_only_viewers(self):
+        save_state(WorldClock(), Creature())
+        headers = {"Authorization": "Bearer viewer", "X-Pip-Owner": "owner"}
+        route = "/api/developer/controls"
+        with (
+            patch.dict("os.environ", {"PIP_LLM_ENABLED": "0"}),
+            TestClient(create_app(share_token="viewer", owner_token="owner"),
+                       base_url="http://127.0.0.1:8000") as client,
+        ):
+            def wait_for(predicate):
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    data = client.get("/api/state", headers=headers).json()
+                    if data["type"] == "snapshot" and predicate(data):
+                        return data
+                    time.sleep(0.05)
+                self.fail("Expected simulation state did not arrive")
+
+            wait_for(lambda data: True)
+            self.assertEqual(client.post(route, json={"paused": True}, headers={"Authorization": "Bearer viewer"}).status_code, 403)
+            self.assertEqual(client.post(route, json={"paused": True}, headers={**headers, "Origin": "https://example.invalid"}).status_code, 403)
+            self.assertEqual(client.post(route, json={"paused": True}, headers={**headers, "Host": "public.example"}).status_code, 403)
+            self.assertEqual(client.post(route, json={"multiplier": -1}, headers=headers).status_code, 422)
+            self.assertEqual(client.post(route, json={"paused": True, "checkpoint": True}, headers=headers).status_code, 200)
+            paused = wait_for(lambda data: data["runtime"]["paused"] and data["runtime"]["last_checkpoint"] is not None)
+            time.sleep(0.25)
+            still = client.get("/api/state", headers=headers).json()
+            self.assertEqual(paused["clock"]["total_seconds"], still["clock"]["total_seconds"])
+            self.assertEqual(paused["needs"], still["needs"])
+            self.assertEqual(client.post("/api/developer/lessons", json={"activity": "puzzle", "location": "Garden"}, headers=headers).status_code, 422)
+            lesson = client.post("/api/developer/lessons", json={"activity": "puzzle"}, headers=headers)
+            self.assertEqual(lesson.status_code, 200)
+            wait_for(lambda data: any(item["offer_id"] == lesson.json()["offer_id"] for item in data["learning"]["offers"]))
+            self.assertEqual(client.get("/api/history").status_code, 401)
+            self.assertTrue(client.get("/api/history", headers=headers).json())
+            self.assertEqual(client.post(route, json={"paused": False, "multiplier": 360}, headers=headers).status_code, 200)
+            resumed = wait_for(lambda data: not data["runtime"]["paused"] and data["clock"]["multiplier"] == 360)
+            self.assertGreater(resumed["clock"]["total_seconds"], still["clock"]["total_seconds"])
+        clock, pip = load_state()
+        self.assertAlmostEqual(clock.total_seconds - 28800, pip.age_seconds, places=5)
+
+    def test_history_persists_only_after_checkpoint(self):
+        path = self.save.with_suffix(".telemetry.sqlite3")
+        store = TelemetryStore(path)
+        hub = StateHub(store)
+        clock, pip = WorldClock(), Creature()
+        hub.publish(clock, pip, None, None, None, "Waiting", 0)
+        self.assertEqual(store.history(clock.total_seconds, 1), [])
+        self.assertFalse(path.exists())
+        clock.total_seconds += 900
+        hub.publish(clock, pip, None, None, None, "Waiting", 1, checkpointed=True)
+        previous = path.read_bytes()
+        history = TelemetryStore(path).history(clock.total_seconds, 1)
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[-1]["world_seconds"], clock.total_seconds)
+        self.assertEqual(path.read_bytes(), previous)
 
 
 if __name__ == "__main__":

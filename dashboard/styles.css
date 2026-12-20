@@ -131,6 +131,10 @@ blockquote { margin: 0 0 10px; border-left: 3px solid var(--accent); padding: 12
 .memory-grid { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); gap: 16px; align-items: start; }
 .filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin-bottom: 16px; }
 .filters label { font-size: 11px; color: var(--muted); display: grid; gap: 5px; }
+#developer-panel { margin-bottom: 16px; }
+#developer-panel .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+#developer-panel .filters label { min-width: 105px; }
+#history-range { width: auto; margin: 0 0 8px 8px; }
 select { width: 100%; color: var(--text); border: 1px solid var(--line); background: #121a20; border-radius: 6px; padding: 7px; min-width: 0; font-size: 13px; }
 .button { border: 1px solid #71523d; background: #392a20; color: var(--accent); border-radius: 7px; padding: 8px 15px; font-weight: 600; white-space: nowrap; }
 .button:hover { background: #493629; }

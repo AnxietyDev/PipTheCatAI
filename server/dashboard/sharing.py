@@ -78,12 +78,14 @@ def verify_protected_backend(port: int, token: str):
 class ViewerSharing:
     """Publish a link only after the authenticated local backend is listening."""
 
-    def __init__(self, port: int, pages_url: str, executable: str | None, public_url: str | None = None):
+    def __init__(self, port: int, pages_url: str, executable: str | None, public_url: str | None = None,
+                 *, owner_token: str | None = None):
         self.port = port
         self.pages_url = pages_url
         self.executable = executable
         self.public_url = public_url
         self.token = secrets.token_urlsafe(32)
+        self.owner_token = owner_token
         self.stop = Event()
         self.lock = Lock()
         self.process = None
@@ -103,8 +105,11 @@ class ViewerSharing:
             verify_protected_backend(self.port, self.token)
             if self.stop.is_set():
                 return
-            local = f"http://127.0.0.1:{self.port}/#" + urlencode({"token": self.token})
-            print(f"Local dashboard: {local}", flush=True)
+            credentials = {"token": self.token}
+            if self.owner_token:
+                credentials["owner"] = self.owner_token
+            local = f"http://127.0.0.1:{self.port}/#" + urlencode(credentials)
+            print(f"Local owner dashboard: {local}", flush=True)
             if self.public_url:
                 self.print_links(self.public_url)
                 return

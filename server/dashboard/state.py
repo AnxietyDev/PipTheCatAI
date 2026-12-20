@@ -2,10 +2,12 @@ from collections import deque
 from copy import deepcopy
 from dataclasses import asdict
 from threading import Lock
+import sqlite3
 
 from server.behaviour.domain import build_actions
 from server.behaviour.utility import score_goals
 from server.core import config
+from server.core.runtime_controls import RuntimeStatus
 from server.world.cottage import DEFAULT_COTTAGE
 
 
@@ -81,7 +83,7 @@ def capture_state(clock, pip, memory_stats, memory_error, learning_error, intell
 class StateHub:
     """Publish detached snapshots to any number of read-only clients."""
 
-    def __init__(self):
+    def __init__(self, telemetry=None):
         self._lock = Lock()
         self._latest = None
         self._sequence = 0
@@ -91,11 +93,32 @@ class StateHub:
         self._activity_log = deque(maxlen=40)
         self._last_history_time = None
         self._last_activity = None
+        self._telemetry = telemetry
+        self._pending_samples = deque(maxlen=1000)
+        self._last_sample = None
+        self._telemetry_error = None
 
-    def publish(self, clock, pip, memory_stats, memory_error, learning_error, intelligence_status, now):
+    def publish(self, clock, pip, memory_stats, memory_error, learning_error, intelligence_status, now,
+                runtime=None, checkpointed=False):
         snapshot = capture_state(
             clock, pip, memory_stats, memory_error, learning_error, intelligence_status
         )
+        runtime = runtime or RuntimeStatus(config.TIME_MULTIPLIER)
+        snapshot["runtime"] = asdict(runtime)
+        snapshot["clock"]["multiplier"] = runtime.multiplier
+        sample = {"world_seconds": clock.total_seconds, **snapshot["needs"], "mood": pip.emotions.mood}
+        if self._telemetry is not None:
+            if self._last_sample is None or clock.total_seconds - self._last_sample >= 900:
+                self._pending_samples.append(sample)
+                self._last_sample = clock.total_seconds
+            if checkpointed:
+                try:
+                    self._telemetry.record(self._pending_samples)
+                    self._pending_samples.clear()
+                    self._telemetry_error = None
+                except (sqlite3.Error, OSError) as error:
+                    self._telemetry_error = str(error)
+        snapshot["telemetry_error"] = self._telemetry_error
         with self._lock:
             self._sequence += 1
             self._latest = snapshot
